@@ -27,6 +27,7 @@ from ... import connection
 from ...groups import device_key
 from ..controllers.device_controller import DeviceController
 from ..dialogs.add_device_dialog import AddDeviceDialog
+from ..dialogs.scenes_dialog import ScenesDialog
 from ..resources.icons import IconKey, tinted_pixmap, tinted_icon
 from ..theme import qcolor
 from ..app_settings import app_settings
@@ -443,6 +444,10 @@ class DevicesView(QWidget):
         self.find_devices_button.setObjectName("Primary")
         self.find_devices_button.setProperty("role", "primary")
         header_row.addWidget(self.find_devices_button)
+        self.scenes_button = QPushButton("Scenes")
+        self.scenes_button.setToolTip("Save and restore lighting scenes")
+        self.scenes_button.clicked.connect(self._open_scenes)
+        header_row.addWidget(self.scenes_button)
 
         # The PC page has no manual add or accounts: its hardware is found on
         # this computer. The buttons exist (hidden) so shared code needs no
@@ -459,6 +464,7 @@ class DevicesView(QWidget):
         header_row.addWidget(self.accounts_button)
         root.addLayout(header_row)
         if pc_page:
+            self.scenes_button.hide()
             self.add_button.hide()
             self.accounts_button.hide()
         root.addSpacing(12)
@@ -699,6 +705,13 @@ class DevicesView(QWidget):
         from ..dialogs.panel_tools_dialog import PanelToolsDialog
         if 0 <= index < len(self.controller.devices):
             PanelToolsDialog(self.controller, index, self).exec()
+
+    def _open_scenes(self) -> None:
+        dialog = ScenesDialog(self.controller, self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def _open_accounts(self, account_id: Optional[str] = None) -> None:
         from ..dialogs.accounts_dialog import AccountsDialog
