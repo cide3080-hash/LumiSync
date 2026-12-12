@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
+from pathlib import Path
 from typing import Optional
 
+from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget,
     QMessageBox, QPushButton, QVBoxLayout,
@@ -40,6 +44,10 @@ class ScenesDialog(QDialog):
         actions.addWidget(self.update_button)
         actions.addWidget(self.delete_button)
         root.addLayout(actions)
+        self.shortcut_button = QPushButton("Create desktop shortcut")
+        self.shortcut_button.setToolTip("Create a Windows shortcut that applies this scene, even when LumiSync is closed.")
+        self.shortcut_button.setVisible(sys.platform == "win32")
+        root.addWidget(self.shortcut_button)
         close_button = QPushButton("Close")
         close_button.clicked.connect(self.accept)
         root.addWidget(close_button)
@@ -48,6 +56,7 @@ class ScenesDialog(QDialog):
         self.apply_button.clicked.connect(self._apply_scene)
         self.update_button.clicked.connect(self._update_scene)
         self.delete_button.clicked.connect(self._delete_scene)
+        self.shortcut_button.clicked.connect(self._create_desktop_shortcut)
         self.scene_list.itemDoubleClicked.connect(lambda _item: self._apply_scene())
         self._refresh()
 
@@ -133,11 +142,16 @@ class ScenesDialog(QDialog):
 
     def _apply_scene(self) -> None:
         name = self._selected_name()
-        if not name:
-            return
+        if name:
+            self.apply_scene_named(name, show_message=True)
+
+    def apply_scene_named(self, name: str, *, show_message: bool = False) -> bool:
+        """Apply a saved scene by name, including when requested by a shortcut."""
         scene = next((item for item in self._load() if item.get("name") == name), None)
         if not scene:
-            return
+            if show_message:
+                QMessageBox.warning(self, "Lighting scenes", f"Scene {name!r} was not found.")
+            return False
         current = {device_key(device): index for index, device in enumerate(self.controller.devices)}
         applied = 0
         for saved in scene.get("devices", []):
@@ -169,4 +183,35 @@ class ScenesDialog(QDialog):
                 except (TypeError, ValueError):
                     pass
             applied += 1
-        QMessageBox.information(self, "Lighting scenes", f"Scene '{name}' sent to {applied} device(s). Devices not currently found were skipped.")
+        if show_message:
+            QMessageBox.information(self, "Lighting scenes", f"Scene '{name}' sent to {applied} device(s). Devices not currently found were skipped.")
+        return applied > 0
+
+    def _create_desktop_shortcut(self) -> None:
+        name = self._selected_name()
+        if not name:
+            QMessageBox.information(self, "Desktop shortcut", "Select a scene first.")
+            return
+        if sys.platform != "win32":
+            return
+        desktop = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
+        if not desktop:
+            QMessageBox.warning(self, "Desktop shortcut", "Windows did not provide a Desktop folder.")
+            return
+        shortcut_path = Path(desktop) / f"LumiSync - {name}.lnk"
+        executable = sys.executable
+        arguments = ["--minimized", "--scene", name] if getattr(sys, "frozen", False) else ["-m", "lumisync", "--minimized", "--scene", name]
+        try:
+            import win32com.client
+            shell = win32com.client.Dispatch("WScript.Shell")
+            shortcut = shell.CreateShortcut(str(shortcut_path))
+            shortcut.TargetPath = executable
+            shortcut.Arguments = subprocess.list2cmdline(arguments)
+            shortcut.WorkingDirectory = str(Path(executable).resolve().parent)
+            shortcut.Description = f"Apply the LumiSync scene: {name}"
+            shortcut.IconLocation = executable
+            shortcut.Save()
+        except Exception as exc:
+            QMessageBox.warning(self, "Desktop shortcut", f"Could not create the shortcut: {exc}")
+            return
+        QMessageBox.information(self, "Desktop shortcut", f"Shortcut created on the desktop:\n{shortcut_path.name}")
