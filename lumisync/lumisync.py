@@ -31,7 +31,7 @@ def _ensure_standard_streams() -> None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
-def _launch_gui() -> int:
+def _launch_gui(scene_name: Optional[str] = None) -> int:
     """Import and run the GUI. Imported lazily so CLI mode skips GUI deps."""
     try:
         from .gui import run_gui
@@ -40,7 +40,7 @@ def _launch_gui() -> int:
         print(f"GUI module failed to load: {e}")
         print("Run 'lumisync --check-gui' to diagnose the installation.")
         return 1
-    run_gui()
+    run_gui(scene_name=scene_name)
     return 0
 
 
@@ -324,6 +324,7 @@ def _build_parser() -> argparse.ArgumentParser:
     g.add_argument("--quit", action="store_true", help="Ask a running LumiSync instance to quit.")
     # Used by the sign-in entry: start the GUI hidden in the system tray.
     p.add_argument("--minimized", action="store_true", help="Start the GUI in the system tray.")
+    p.add_argument("--scene", metavar="NAME", help="Apply a saved lighting scene (starts in the tray).")
     return p
 
 
@@ -344,6 +345,9 @@ def main() -> None:
     if args.quit:
         from .gui.utils.single_instance import request_existing_quit
         sys.exit(0 if request_existing_quit() else 1)
+
+    if args.scene:
+        sys.exit(_launch_gui(scene_name=args.scene))
 
     # Default: GUI. No discovery here — the GUI handles its own.
     sys.exit(_launch_gui())
