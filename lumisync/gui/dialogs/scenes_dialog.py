@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -158,7 +159,6 @@ class ScenesDialog(QDialog):
             index = current.get(saved.get("device_key"))
             if index is None:
                 continue
-            state = self.controller.get_device_state_at(index) or {}
             power = saved.get("power_on")
             if power is not None:
                 self.controller.turn_on_off_at(index, bool(power))
@@ -198,7 +198,8 @@ class ScenesDialog(QDialog):
         if not desktop:
             QMessageBox.warning(self, "Desktop shortcut", "Windows did not provide a Desktop folder.")
             return
-        shortcut_path = Path(desktop) / f"LumiSync - {name}.lnk"
+        safe_name = re.sub(r'[<>:"/\\\\|?*]', "_", name).strip(" .") or "Scene"
+        shortcut_path = Path(desktop) / f"LumiSync - {safe_name}.lnk"
         executable = sys.executable
         if not getattr(sys, "frozen", False):
             pythonw = Path(executable).with_name("pythonw.exe")
