@@ -112,6 +112,7 @@ class SingleInstance(QObject):
 
     # Emitted when another launch attempt pinged us — bring the UI forward.
     activate_requested = Signal()
+    scene_requested = Signal(str)
     # Emitted when an installer (or `LumiSync --quit`) asks this instance to exit.
     quit_requested = Signal()
 
@@ -121,24 +122,25 @@ class SingleInstance(QObject):
         self._lock: QLockFile | None = None
         self._quit_requested = False
 
-    def _activate_existing(self) -> bool:
+    def _activate_existing(self, scene_name: str | None = None) -> bool:
         probe = QLocalSocket()
         probe.connectToServer(_SERVER_NAME)
         if not probe.waitForConnected(750):
             return False
-        probe.write(b"activate")
+        message = b"scene:" + scene_name.encode("utf-8") if scene_name else b"activate"
+        probe.write(message)
         probe.flush()
         probe.waitForBytesWritten(300)
         probe.disconnectFromServer()
         return True
 
-    def try_acquire(self) -> bool:
+    def try_acquire(self, scene_name: str | None = None) -> bool:
         """Return True if we are the first instance.
 
         Otherwise the running instance is asked to show itself and the
         caller should exit.
         """
-        if self._activate_existing():
+        if self._activate_existing(scene_name):
             return False
 
         # Serialize the startup race with a per-user lock file. Without it two
@@ -147,7 +149,7 @@ class SingleInstance(QObject):
         lock = QLockFile(str(_LOCK_PATH))
         lock.setStaleLockTime(10_000)
         if not lock.tryLock(100):
-            if self._activate_existing():
+            if self._activate_existing(scene_name):
                 return False
             # Another process owns the lock but has not started its local
             # server yet. Do not steal it: that is exactly how two launches
@@ -157,7 +159,7 @@ class SingleInstance(QObject):
             return False
         self._lock = lock
 
-        if self._activate_existing():
+        if self._activate_existing(scene_name):
             lock.unlock()
             self._lock = None
             return False
@@ -174,7 +176,7 @@ class SingleInstance(QObject):
             self._server = None
             # If the listen failed because another process won the race, let
             # that instance come forward instead of starting a duplicate.
-            if self._activate_existing():
+            if self._activate_existing(scene_name):
                 lock.unlock()
                 self._lock = None
                 return False
@@ -201,6 +203,13 @@ class SingleInstance(QObject):
         if b"quit" in message:
             self._quit_requested = True
             self.quit_requested.emit()
+        elif message.startswith(b"scene:") and not self._quit_requested:
+            try:
+                scene_name = message[len(b"scene:"):].decode("utf-8").strip()
+            except UnicodeDecodeError:
+                scene_name = ""
+            if scene_name:
+                self.scene_requested.emit(scene_name)
         elif not self._quit_requested:
             # Re-showing the window while it shuts down would only confuse.
             self.activate_requested.emit()
