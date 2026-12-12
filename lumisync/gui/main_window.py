@@ -998,7 +998,19 @@ class LumiSyncMainWindow(QMainWindow):
         _quit_application()
 
 
-def main():
+def _apply_scene_from_shortcut(window: LumiSyncMainWindow, scene_name: str) -> None:
+    """Apply a saved scene without opening a modal dialog or the main window."""
+    from .dialogs.scenes_dialog import ScenesDialog
+
+    dialog = ScenesDialog(window.device_controller, window)
+    try:
+        if not dialog.apply_scene_named(scene_name, show_message=False):
+            logger.warning("Shortcut scene not found or no matching devices: %s", scene_name)
+    finally:
+        dialog.deleteLater()
+
+
+def main(scene_name: str | None = None):
     """Entry point for the GUI."""
     logger.info("Starting LumiSync GUI")
 
@@ -1014,7 +1026,7 @@ def main():
 
         from .utils.single_instance import SingleInstance
         guard = SingleInstance(app)
-        if not guard.try_acquire():
+        if not guard.try_acquire(scene_name):
             logger.info("LumiSync is already running; asked it to show itself")
             sys.exit(0)
 
@@ -1076,7 +1088,10 @@ def main():
                 0, lambda message=settings_warning: window.show_error(message)
             )
         guard.activate_requested.connect(window.show_from_tray)
+        guard.scene_requested.connect(lambda name: _apply_scene_from_shortcut(window, name))
         guard.quit_requested.connect(window.quit_app)
+        if scene_name:
+            QTimer.singleShot(1500, lambda name=scene_name: _apply_scene_from_shortcut(window, name))
         app.aboutToQuit.connect(window._on_about_to_quit)
         QTimer.singleShot(1000, window.check_for_updates_on_startup)
         # Newly plugged PC lighting shows up without selecting Scan this PC.
