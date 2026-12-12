@@ -160,7 +160,7 @@ class ScenesDialog(QDialog):
                 continue
             state = self.controller.get_device_state_at(index) or {}
             power = saved.get("power_on")
-            if power is not None and state.get("power_on") is not None and bool(power) != bool(state.get("power_on")):
+            if power is not None:
                 self.controller.turn_on_off_at(index, bool(power))
             color_temp = saved.get("color_temp")
             color = saved.get("color")
@@ -200,6 +200,10 @@ class ScenesDialog(QDialog):
             return
         shortcut_path = Path(desktop) / f"LumiSync - {name}.lnk"
         executable = sys.executable
+        if not getattr(sys, "frozen", False):
+            pythonw = Path(executable).with_name("pythonw.exe")
+            if pythonw.is_file():
+                executable = str(pythonw)
         arguments = ["--minimized", "--scene", name] if getattr(sys, "frozen", False) else ["-m", "lumisync", "--minimized", "--scene", name]
         try:
             import win32com.client
