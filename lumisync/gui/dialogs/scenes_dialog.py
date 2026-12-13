@@ -9,10 +9,10 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QStandardPaths
+from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget,
-    QMessageBox, QPushButton, QVBoxLayout,
+    QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLabel,
+    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout,
 )
 
 from ...groups import device_key
@@ -84,9 +84,49 @@ class ScenesDialog(QDialog):
         item = self.scene_list.currentItem()
         return item.text() if item is not None else None
 
-    def _capture(self) -> list[dict]:
+    def _choose_devices(self, initially_checked: Optional[set[str]] = None) -> Optional[set[str]]:
+        """Let the user choose exactly which connected devices belong to a scene."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Choose scene devices")
+        dialog.resize(390, 430)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Select the lights, smart plugs, and other devices to include:"))
+        device_list = QListWidget(dialog)
+        layout.addWidget(device_list)
+        available: set[str] = set()
+        for device in self.controller.devices:
+            key = device_key(device)
+            if not key:
+                continue
+            available.add(key)
+            name = str(device.get("name") or device.get("model") or "Device")
+            model = str(device.get("model") or "")
+            label = name if not model or model.casefold() in name.casefold() else f"{name} ({model})"
+            item = QListWidgetItem(label, device_list)
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            checked = initially_checked is None or key in initially_checked
+            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            parent=dialog,
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return {
+            str(device_list.item(i).data(Qt.ItemDataRole.UserRole))
+            for i in range(device_list.count())
+            if device_list.item(i).checkState() == Qt.CheckState.Checked
+        }
+
+    def _capture(self, selected_keys: set[str]) -> list[dict]:
         captured = []
         for index, device in enumerate(self.controller.devices):
+            if device_key(device) not in selected_keys:
+                continue
             state = self.controller.get_device_state_at(index) or {}
             entry = {"device_key": device_key(device),
                      "name": str(device.get("name") or device.get("model") or "Device"),
@@ -103,9 +143,15 @@ class ScenesDialog(QDialog):
         name = name.strip()
         if not ok or not name:
             return
-        devices = self._capture()
+        selected = self._choose_devices()
+        if selected is None:
+            return
+        if not selected:
+            QMessageBox.information(self, "Lighting scenes", "Select at least one device for this scene.")
+            return
+        devices = self._capture(selected)
         if not devices:
-            QMessageBox.information(self, "Lighting scenes", "No device state is available to save yet.")
+            QMessageBox.information(self, "Lighting scenes", "No selected device has a state available to save yet.")
             return
         scenes = self._load()
         existing = next((scene for scene in scenes if scene.get("name", "").casefold() == name.casefold()), None)
@@ -123,8 +169,25 @@ class ScenesDialog(QDialog):
         name = self._selected_name()
         if not name:
             return
-        devices = self._capture()
         scenes = self._load()
+        existing = next((scene for scene in scenes if scene.get("name") == name), None)
+        if existing is None:
+            return
+        previous_keys = {
+            str(device.get("device_key"))
+            for device in existing.get("devices", [])
+            if device.get("device_key")
+        }
+        selected = self._choose_devices(previous_keys)
+        if selected is None:
+            return
+        if not selected:
+            QMessageBox.information(self, "Lighting scenes", "Select at least one device for this scene.")
+            return
+        devices = self._capture(selected)
+        if not devices:
+            QMessageBox.information(self, "Lighting scenes", "No selected device has a state available to save yet.")
+            return
         for scene in scenes:
             if scene.get("name") == name:
                 scene["devices"] = devices
