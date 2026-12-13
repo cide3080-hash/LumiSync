@@ -93,12 +93,10 @@ class ScenesDialog(QDialog):
         layout.addWidget(QLabel("Select the lights, smart plugs, and other devices to include:"))
         device_list = QListWidget(dialog)
         layout.addWidget(device_list)
-        available: set[str] = set()
         for device in self.controller.devices:
             key = device_key(device)
             if not key:
                 continue
-            available.add(key)
             name = str(device.get("name") or device.get("model") or "Device")
             model = str(device.get("model") or "")
             label = name if not model or model.casefold() in name.casefold() else f"{name} ({model})"
