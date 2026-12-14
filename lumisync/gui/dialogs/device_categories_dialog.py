@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QDialog, QDialogButtonBox, QHBoxLayout,
+    QColorDialog, QDialog, QDialogButtonBox, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
     QPushButton, QVBoxLayout,
 )
@@ -142,7 +142,7 @@ class DeviceCategoriesDialog(QDialog):
         if not selected:
             QMessageBox.warning(self, "Category", "Select at least one device.")
             return
-        if not self.controller.save_device_category(name, selected, color.name()):
+        if not self.controller.save_device_category(name, selected, color.name(), previous_name=old_name):
             return
         self._refresh(name)
 
