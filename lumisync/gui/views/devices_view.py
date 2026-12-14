@@ -776,6 +776,33 @@ class DevicesView(QWidget):
         if index == self._inspected_index:
             self._populate_inspector()  # The saved setting, with the interval row when on.
 
+    def _on_add_manual(self) -> None:
+        dialog = AddDeviceDialog(self)
+        if dialog.exec():
+            if dialog.device_type() == "ble":
+                address = dialog.ble_address_entry.text().strip()
+                model = dialog.model_entry.text() or "iDotMatrix"
+                self.controller.add_ble_device_manually(
+                    address, model, dialog.matrix_size()
+                )
+                return
+            if dialog.device_type() == "tuya":
+                self.controller.add_tuya_device_manually(
+                    dialog.ip_entry.text(),
+                    dialog.tuya_device_id(),
+                    dialog.tuya_local_key(),
+                    dialog.model_entry.text() or "LSC / Tuya Light",
+                    dialog.tuya_version(),
+                    dp_schema=dialog.tuya_schema_combo.currentData(),
+                    remember=dialog.remember_key.isChecked(),
+                )
+                return
+            ip = dialog.ip_entry.text()
+            model = dialog.model_entry.text() or "Manual Device"
+            mac = dialog.mac_entry.text() or None
+            port = int(dialog.port_entry.text()) if dialog.port_entry.text() else 4003
+            self.controller.add_device_manually(ip, model, mac, port)
+
     def _open_panel_tools(self, index: int) -> None:
         from ..dialogs.panel_tools_dialog import PanelToolsDialog
         if 0 <= index < len(self.controller.devices):
