@@ -93,13 +93,49 @@ class DeviceCategoriesDialog(QDialog):
 
         color = QColor(old_color)
         color_button = QPushButton(f"Category colour: {color.name().upper()}", dialog)
+        def update_colour_button(chosen):
+            color_button.setText(f"Category colour: {chosen.name().upper()}")
+            color_button.setStyleSheet(
+                f"background-color: {chosen.name()}; "
+                f"color: {'black' if chosen.lightness() > 140 else 'white'};"
+            )
+
+        def preview_category_colour(chosen):
+            # Apply the colour while the picker is being adjusted; no picker OK
+            # confirmation is needed to see the devices change.
+            for index, device in enumerate(self.controller.devices):
+                key = device_key(device)
+                if not key or key not in selected_device_keys():
+                    continue
+                cap = self.controller.get_capabilities_at(index)
+                if getattr(cap, "supports_color", False):
+                    self.controller.set_color_at(
+                        index, chosen.red(), chosen.green(), chosen.blue()
+                    )
+
+        def selected_device_keys():
+            return {
+                str(device_list.item(i).data(Qt.ItemDataRole.UserRole))
+                for i in range(device_list.count())
+                if device_list.item(i).checkState() == Qt.CheckState.Checked
+            }
+
         def choose_color():
             nonlocal color
-            chosen = QColorDialog.getColor(color, dialog, "Choose category colour")
-            if chosen.isValid():
-                color = QColor(chosen)
-                color_button.setText(f"Category colour: {color.name().upper()}")
-                color_button.setStyleSheet(f"background-color: {color.name()}; color: {'black' if color.lightness() > 140 else 'white'};")
+            picker = QColorDialog(color, dialog)
+            picker.setWindowTitle("Choose category colour")
+            picker.currentColorChanged.connect(
+                lambda chosen: (
+                    update_colour_button(chosen),
+                    preview_category_colour(chosen),
+                )
+            )
+            if picker.exec() == QDialog.DialogCode.Accepted and picker.currentColor().isValid():
+                color = QColor(picker.currentColor())
+                update_colour_button(color)
+            else:
+                update_colour_button(color)
+
         color_button.clicked.connect(choose_color)
         layout.addWidget(color_button)
 
