@@ -848,7 +848,10 @@ class DevicesView(QWidget):
         self.category_filter.addItem("All devices", "")
         self.category_filter.addItem("Uncategorised", "__uncategorized__")
         getter = getattr(self.controller, "get_device_categories", None)
-        categories = getter() if callable(getter) else []
+        category_result = getter() if callable(getter) else []
+        # Lightweight test doubles may expose an unconfigured Mock method;
+        # treat anything other than a concrete sequence as no categories.
+        categories = category_result if isinstance(category_result, (list, tuple)) else []
         for category in categories:
             name = str(category.get("name") or "")
             if name:
