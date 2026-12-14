@@ -523,7 +523,7 @@ class DeviceCard(QFrame):
         flyout.temperature_chosen.connect(self._choose_temperature)
         # Bound to the card: a card rebuilt before the popup has closed never
         # receives the request.
-        flyout.more_requested.connect(lambda: QTimer.singleShot(0, self, self._request_custom_color))
+        flyout.more_requested.connect(self._request_custom_color)
         flyout.destroyed.connect(self._forget_flyout)
         self._flyout = flyout
         flyout.popup_below(self.color_swatch)
