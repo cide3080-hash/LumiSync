@@ -2672,7 +2672,9 @@ class DeviceController(DeviceAdminMixin, QObject):
         chosen = {str(key) for key in selected_keys if key}
         chosen_color = QColor(str(color))
         if not name or not chosen or not chosen_color.isValid():
-            self._notify("A category needs a name, a colour, and at least one device.", NOTICE_ERROR)
+            self._notify(
+                "A category needs a name, a colour, and at least one device.", NOTICE_ERROR
+            )
             return False
 
         categories = self.get_device_categories()
@@ -2705,7 +2707,9 @@ class DeviceController(DeviceAdminMixin, QObject):
             cap = capabilities_for_device(device)
             if getattr(cap, "supports_color", False):
                 self.set_color_at(index, chosen_color.red(), chosen_color.green(), chosen_color.blue())
-        self.status_updated.emit(f"Saved category '{name}' and applied its colour.")
+        self.status_updated.emit(
+            f"Saved category '{name}' and applied its colour."
+        )
         return True
 
     def delete_device_category(self, name: str) -> bool:
