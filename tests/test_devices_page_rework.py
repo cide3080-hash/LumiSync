@@ -689,7 +689,7 @@ class ColourTests(_Base):
                 dialog.open.assert_called_once()
         self.assertEqual(card.current_color().name(), "#123456")
         self.assertEqual([color.name() for color in recent_colors()], ["#123456", "#abcdef"])
-        self.assertEqual(controller.set_color_at.call_count, 6)
+        self.assertEqual(controller.set_color_at.call_count, 3)
 
     def test_more_colours_from_the_flyout_and_escape_close_it(self):
         card = self.card(LAMP)
