@@ -28,8 +28,8 @@ from ... import connection
 from ...groups import device_key
 from ..controllers.device_controller import DeviceController
 from ..dialogs.add_device_dialog import AddDeviceDialog
-from ..dialogs.scenes_dialog import ScenesDialog
 from ..dialogs.device_categories_dialog import DeviceCategoriesDialog
+from ..dialogs.scenes_dialog import ScenesDialog
 from ..resources.icons import IconKey, tinted_pixmap, tinted_icon
 from ..theme import qcolor
 from ..app_settings import app_settings
@@ -359,7 +359,9 @@ class DevicesView(QWidget):
 
     def shown_indexes(self) -> list[int]:
         """Controller indexes of the devices this page shows, in order."""
-        selected_category = self.category_filter.currentData() if hasattr(self, "category_filter") else ""
+        selected_category = (
+            self.category_filter.currentData() if hasattr(self, "category_filter") else ""
+        )
         result = []
         for index, device in enumerate(self.controller.devices):
             if not self.shows_device(device):
