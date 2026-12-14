@@ -699,20 +699,23 @@ class ColourTests(_Base):
         old_card = view._cards[0]
         lamp_key = controller._device_key(LAMP)
 
-        def rebuild_then_choose(*_args):
-            # A search finishing meanwhile reorders the list; the dialog's own
-            # event loop rebuilds and deletes every card.
+        old_card._open_color_flyout()
+        with patch("lumisync.gui.views.devices_view.QColorDialog") as dialog_class:
+            dialog = dialog_class.return_value
+            old_card.color_flyout().more_button.click()
+            self.assertTrue(dialog.open.called)
+
             controller.devices = [dict(PLUG), dict(LAMP)]
             controller.devices_discovered.emit(controller.devices)
             self.app.processEvents()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-            return QColor("#336699")
+            self.assertFalse(shiboken6.isValid(old_card))
 
-        old_card._open_color_flyout()
-        with patch("lumisync.gui.views.devices_view.QColorDialog.getColor", side_effect=rebuild_then_choose):
-            old_card.color_flyout().more_button.click()
-            QTest.qWait(20)
-        self.assertFalse(shiboken6.isValid(old_card))
+            chosen = QColor("#336699")
+            dialog.currentColor.return_value = chosen
+            dialog.currentColorChanged.emit(chosen)
+            dialog.finished.emit(int(QColorDialog.DialogCode.Accepted))
+
         controller.set_color_at.assert_called_once_with(1, 0x33, 0x66, 0x99)
         self.assertEqual(recent_colors()[0].name(), "#336699")
         index, card = view._card_for_key(lamp_key)
