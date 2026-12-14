@@ -11,6 +11,7 @@ from PySide6.QtCore import QEvent, QRectF, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QColorDialog,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -27,6 +28,7 @@ from ... import connection
 from ...groups import device_key
 from ..controllers.device_controller import DeviceController
 from ..dialogs.add_device_dialog import AddDeviceDialog
+from ..dialogs.device_categories_dialog import DeviceCategoriesDialog
 from ..dialogs.scenes_dialog import ScenesDialog
 from ..resources.icons import IconKey, tinted_pixmap, tinted_icon
 from ..theme import qcolor
@@ -343,6 +345,7 @@ class DevicesView(QWidget):
 
         self._build()
         self._connect_signals()
+        self._refresh_category_filter()
         self._rebuild_cards()
         if self._linux_firewall_supported and not linux_firewall.is_detected():
             start_task(linux_firewall.detect, self._on_linux_firewall_detected)
@@ -356,7 +359,20 @@ class DevicesView(QWidget):
 
     def shown_indexes(self) -> list[int]:
         """Controller indexes of the devices this page shows, in order."""
-        return [index for index, device in enumerate(self.controller.devices) if self.shows_device(device)]
+        selected_category = (
+            self.category_filter.currentData() if hasattr(self, "category_filter") else ""
+        )
+        result = []
+        for index, device in enumerate(self.controller.devices):
+            if not self.shows_device(device):
+                continue
+            assigned = str(device.get("category") or "")
+            if selected_category == "__uncategorized__" and assigned:
+                continue
+            if selected_category not in ("", "__uncategorized__") and assigned != selected_category:
+                continue
+            result.append(index)
+        return result
 
     def _poll_status(self) -> None:
         if not self.isVisible():
@@ -444,6 +460,15 @@ class DevicesView(QWidget):
         self.find_devices_button.setObjectName("Primary")
         self.find_devices_button.setProperty("role", "primary")
         header_row.addWidget(self.find_devices_button)
+        self.category_filter = QComboBox()
+        self.category_filter.setToolTip("Show all devices or only one custom category")
+        self.category_filter.currentIndexChanged.connect(lambda _index: self._rebuild_cards())
+        header_row.addWidget(self.category_filter)
+        self.category_button = QPushButton("Categories")
+        self.category_button.setToolTip("Create categories, assign devices, and apply a shared colour")
+        self.category_button.clicked.connect(self._open_categories)
+        header_row.addWidget(self.category_button)
+
         self.scenes_button = QPushButton("Scenes")
         self.scenes_button.setToolTip("Save and restore lighting scenes")
         self.scenes_button.clicked.connect(self._open_scenes)
@@ -465,6 +490,8 @@ class DevicesView(QWidget):
         root.addLayout(header_row)
         if pc_page:
             self.scenes_button.hide()
+            self.category_button.hide()
+            self.category_filter.hide()
             self.add_button.hide()
             self.accounts_button.hide()
         root.addSpacing(12)
@@ -682,7 +709,7 @@ class DevicesView(QWidget):
         # changes: every card is a full widget tree, and rebuilding them on
         # each refresh made the grid flash ("a bunch of mini windows") and
         # spiked CPU. State updates already flow through device_state_updated.
-        self.controller.devices_discovered.connect(lambda *_: self._sync_cards())
+        self.controller.devices_discovered.connect(self._on_devices_discovered)
         self.controller.device_added.connect(lambda *_: self._sync_cards())
         self.controller.device_removed.connect(lambda *_: self._sync_cards())
         self.controller.device_updated.connect(lambda *_: self._sync_cards())
@@ -807,6 +834,40 @@ class DevicesView(QWidget):
         from ..dialogs.panel_tools_dialog import PanelToolsDialog
         if 0 <= index < len(self.controller.devices):
             PanelToolsDialog(self.controller, index, self).exec()
+
+    def _on_devices_discovered(self, *_args) -> None:
+        self._refresh_category_filter()
+        self._sync_cards()
+
+    def _refresh_category_filter(self) -> None:
+        if not hasattr(self, "category_filter"):
+            return
+        current = self.category_filter.currentData()
+        self.category_filter.blockSignals(True)
+        self.category_filter.clear()
+        self.category_filter.addItem("All devices", "")
+        self.category_filter.addItem("Uncategorised", "__uncategorized__")
+        getter = getattr(self.controller, "get_device_categories", None)
+        category_result = getter() if callable(getter) else []
+        # Lightweight test doubles may expose an unconfigured Mock method;
+        # treat anything other than a concrete sequence as no categories.
+        categories = category_result if isinstance(category_result, (list, tuple)) else []
+        for category in categories:
+            name = str(category.get("name") or "")
+            if name:
+                self.category_filter.addItem(name, name)
+        index = self.category_filter.findData(current)
+        self.category_filter.setCurrentIndex(index if index >= 0 else 0)
+        self.category_filter.blockSignals(False)
+
+    def _open_categories(self) -> None:
+        dialog = DeviceCategoriesDialog(self.controller, self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+        self._refresh_category_filter()
+        self._rebuild_cards()
 
     def _open_scenes(self) -> None:
         dialog = ScenesDialog(self.controller, self)

@@ -9,6 +9,7 @@ import weakref
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from PySide6.QtCore import QObject, Signal, Slot, QThread, QTimer, Qt
+from PySide6.QtGui import QColor
 
 from ... import connection, devices, groups
 from ...device import Device, DeviceLike, as_device
@@ -2639,6 +2640,98 @@ class DeviceController(DeviceAdminMixin, QObject):
             i for i, device in enumerate(self.devices)
             if groups.device_key(device) in keys
         ]
+
+    def get_device_categories(self) -> List[Dict[str, Any]]:
+        """Return saved custom device categories."""
+        raw = self._load_settings_safe().get("device_categories", [])
+        if not isinstance(raw, list):
+            return []
+        result = []
+        seen = set()
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            color = str(item.get("color") or "#FFFFFF")
+            if not name or name.casefold() in seen:
+                continue
+            if not QColor(color).isValid():
+                color = "#FFFFFF"
+            seen.add(name.casefold())
+            result.append({"name": name, "color": QColor(color).name()})
+        return result
+
+    def save_device_category(
+        self, name: str, selected_keys: List[str], color: str, previous_name: Optional[str] = None
+    ) -> bool:
+        """Save exclusive category membership and apply its colour to compatible lights."""
+        name = str(name or "").strip()
+        previous_name = str(previous_name or "").strip()
+        chosen = {str(key) for key in selected_keys if key}
+        chosen_color = QColor(str(color))
+        if not name or not chosen or not chosen_color.isValid():
+            self._notify(
+                "A category needs a name, a colour, and at least one device.", NOTICE_ERROR
+            )
+            return False
+
+        categories = self.get_device_categories()
+        categories = [
+            item for item in categories
+            if item["name"].casefold() not in {name.casefold(), previous_name.casefold()}
+        ]
+        categories.append({"name": name, "color": chosen_color.name()})
+        updated = [as_device(device).copy() for device in self.devices]
+        for device in updated:
+            key = groups.device_key(device)
+            assigned = str(device.get("category") or "")
+            if key in chosen:
+                device["category"] = name
+            elif previous_name and assigned.casefold() == previous_name.casefold():
+                device.pop("category", None)
+
+        if not self._write_settings(
+            {"devices": updated, "device_categories": categories},
+            failure="Could not save the device category.",
+        ):
+            return False
+        self.devices = updated
+        self.devices_discovered.emit(self.devices)
+
+        # Send the selected category colour to every compatible member.
+        for index, device in enumerate(self.devices):
+            if groups.device_key(device) not in chosen:
+                continue
+            cap = capabilities_for_device(device)
+            if getattr(cap, "supports_color", False):
+                self.set_color_at(index, chosen_color.red(), chosen_color.green(), chosen_color.blue())
+        self.status_updated.emit(
+            f"Saved category '{name}' and applied its colour."
+        )
+        return True
+
+    def delete_device_category(self, name: str) -> bool:
+        """Remove a category without changing the devices' current colours."""
+        target = str(name or "").strip()
+        if not target:
+            return False
+        categories = [
+            item for item in self.get_device_categories()
+            if item["name"].casefold() != target.casefold()
+        ]
+        updated = [as_device(device).copy() for device in self.devices]
+        for device in updated:
+            if str(device.get("category") or "").casefold() == target.casefold():
+                device.pop("category", None)
+        if not self._write_settings(
+            {"devices": updated, "device_categories": categories},
+            failure="Could not delete the device category.",
+        ):
+            return False
+        self.devices = updated
+        self.devices_discovered.emit(self.devices)
+        self.status_updated.emit(f"Deleted category '{target}'.")
+        return True
 
     def _ensure_server(self):
         """Ensure server socket exists."""
