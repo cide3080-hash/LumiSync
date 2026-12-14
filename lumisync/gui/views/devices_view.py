@@ -1139,16 +1139,38 @@ class DevicesView(QWidget):
         key = self._device_key(self.controller.devices[index])
         _index, card = self._card_for_key(key)
         initial = (card.current_color() if card is not None else None) or QColor("#FFFFFF")
-        chosen = QColorDialog.getColor(initial, self, "Choose device colour")
-        if not shiboken6.isValid(self) or not chosen.isValid():
+
+        # Use the non-static dialog so every colour selection is sent
+        # immediately, without waiting for the user to press OK.
+        dialog = QColorDialog(initial, self)
+        dialog.setWindowTitle("Choose device colour")
+
+        def apply_color(color: QColor) -> None:
+            if not shiboken6.isValid(self) or not color.isValid():
+                return
+            current_index, current_card = self._card_for_key(key)
+            if current_index < 0:
+                return  # The device was removed while the dialog was open.
+            if current_card is not None:
+                current_card.preview_color(color)
+            self.controller.set_color_at(
+                current_index, color.red(), color.green(), color.blue()
+            )
+
+        dialog.currentColorChanged.connect(apply_color)
+        accepted = dialog.exec() == QColorDialog.DialogCode.Accepted
+        if not shiboken6.isValid(self):
             return
-        remember_recent_color(chosen)
-        index, card = self._card_for_key(key)
-        if index < 0:
-            return  # The device was removed while the dialog was open.
-        if card is not None:
-            card.preview_color(chosen)
-        self.controller.set_color_at(index, chosen.red(), chosen.green(), chosen.blue())
+
+        if accepted:
+            chosen = dialog.currentColor()
+            if chosen.isValid():
+                apply_color(chosen)
+                remember_recent_color(chosen)
+        else:
+            # Cancel restores the colour that was active before opening
+            # the picker, rather than leaving the last preview applied.
+            apply_color(initial)
 
     def _on_device_state_updated(self, index: int, state: dict) -> None:
         card = self._card_by_index.get(index)
