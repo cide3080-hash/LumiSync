@@ -560,8 +560,12 @@ class DevicesView(QWidget):
         scroll_body_layout.setContentsMargins(0, 0, 0, 0)
         scroll_body_layout.setSpacing(0)
         self.grid_host = QWidget()
+        self.grid_sections_layout = QVBoxLayout(self.grid_host)
+        self.grid_sections_layout.setContentsMargins(0, 0, 0, 0)
+        self.grid_sections_layout.setSpacing(22)
         self.grid_layout = DeviceGridLayout(self.grid_host, h_spacing=12, v_spacing=12)
         self.grid_layout.setContentsMargins(0, 0, 0, 0)
+        self._section_grids = []
         scroll_body_layout.addWidget(self.grid_host)
         self.footnote_label: Optional[QLabel] = None
         if pc_page:
@@ -1135,7 +1139,7 @@ class DevicesView(QWidget):
     # The USB lighting layout changes the card's zone count, so it rebuilds too.
     _CARD_SIGNATURE_FIELDS = (
         "name", "model", "sku", "transport", "device_id", "mac", "rgb_fusion_layout", "lighting_layout",
-        "segment_mode",
+        "segment_mode", "category",
     )
 
     def _card_signature(self, device: dict) -> tuple:
@@ -1165,12 +1169,13 @@ class DevicesView(QWidget):
         self._rebuild_cards()
 
     def _rebuild_cards(self) -> None:
-        # Wipe existing
-        while self.grid_layout.count():
-            item = self.grid_layout.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
+        # Remove the previous category sections and their card grids.
+        while self.grid_sections_layout.count():
+            item = self.grid_sections_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._section_grids = []
         self._cards.clear()
         self._card_by_index.clear()
         shown = self.shown_indexes()
@@ -1184,20 +1189,69 @@ class DevicesView(QWidget):
         if self._inspected_index < 0:
             self._inspected_key = ""
 
+        category_result = self.controller.get_device_categories() if callable(
+            getattr(self.controller, "get_device_categories", None)
+        ) else []
+        categories = category_result if isinstance(category_result, (list, tuple)) else []
+        category_names = [str(item.get("name") or "") for item in categories if item.get("name")]
+        selected_category = self.category_filter.currentData() if hasattr(self, "category_filter") else ""
+        grouped = {}
         for idx in shown:
-            device = devices[idx]
-            card = DeviceCard(idx, device, self.grid_host)
-            card.set_inspected(idx == self._inspected_index)
-            card.set_state(self.controller.get_device_state_at(idx))
-            card.details_requested.connect(self._open_inspector)
-            card.power_clicked.connect(self.controller.toggle_power_at)
-            card.brightness_changed.connect(self.controller.set_brightness_at)
-            card.color_picked.connect(self._on_card_color_picked)
-            card.color_temp_changed.connect(self.controller.set_color_temperature_at)
-            card.custom_color_requested.connect(self._pick_custom_color)
-            self._cards.append(card)
-            self._card_by_index[idx] = card
-            self.grid_layout.addWidget(card)
+            assigned = str(devices[idx].get("category") or "")
+            grouped.setdefault(assigned, []).append(idx)
+
+        ordered_groups = []
+        if selected_category == "":
+            ordered_groups.extend((name, grouped.pop(name, [])) for name in category_names)
+            ordered_groups.extend((name, indexes) for name, indexes in grouped.items() if name)
+            if grouped.get("", []):
+                ordered_groups.append(("", grouped[""]))
+        elif selected_category == "__uncategorized__":
+            ordered_groups.append(("", grouped.get("", [])))
+        else:
+            ordered_groups.append((str(selected_category), grouped.get(str(selected_category), [])))
+
+        # One heading and responsive grid per custom category.
+        first_grid = None
+        for category_name, indexes in ordered_groups:
+            if not indexes:
+                continue
+            section = QWidget(self.grid_host)
+            section_layout = QVBoxLayout(section)
+            section_layout.setContentsMargins(0, 0, 0, 0)
+            section_layout.setSpacing(10)
+            heading = QLabel(category_name if category_name else "Uncategorised", section)
+            heading.setProperty("role", "section-title")
+            heading.setObjectName("DeviceCategoryHeading")
+            section_layout.addWidget(heading)
+
+            card_host = QWidget(section)
+            card_grid = DeviceGridLayout(card_host, h_spacing=12, v_spacing=12)
+            card_grid.setContentsMargins(0, 0, 0, 0)
+            section_layout.addWidget(card_host)
+            self._section_grids.append(card_grid)
+            if first_grid is None:
+                first_grid = card_grid
+
+            for idx in indexes:
+                device = devices[idx]
+                card = DeviceCard(idx, device, card_host)
+                card.set_inspected(idx == self._inspected_index)
+                card.set_state(self.controller.get_device_state_at(idx))
+                card.details_requested.connect(self._open_inspector)
+                card.power_clicked.connect(self.controller.toggle_power_at)
+                card.brightness_changed.connect(self.controller.set_brightness_at)
+                card.color_picked.connect(self._on_card_color_picked)
+                card.color_temp_changed.connect(self.controller.set_color_temperature_at)
+                card.custom_color_requested.connect(self._pick_custom_color)
+                self._cards.append(card)
+                self._card_by_index[idx] = card
+                card_grid.addWidget(card)
+
+            self.grid_sections_layout.addWidget(section)
+
+        # Keep the legacy attribute pointing at the first visible grid.
+        self.grid_layout = first_grid
 
         if self._inspected_index >= 0:
             self._populate_inspector()
