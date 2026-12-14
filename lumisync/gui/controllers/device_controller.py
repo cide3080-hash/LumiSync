@@ -9,6 +9,7 @@ import weakref
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from PySide6.QtCore import QObject, Signal, Slot, QThread, QTimer, Qt
+from PySide6.QtGui import QColor
 
 from ... import connection, devices, groups
 from ...device import Device, DeviceLike, as_device
@@ -2654,7 +2655,6 @@ class DeviceController(DeviceAdminMixin, QObject):
             color = str(item.get("color") or "#FFFFFF")
             if not name or name.casefold() in seen:
                 continue
-            from PySide6.QtGui import QColor
             if not QColor(color).isValid():
                 color = "#FFFFFF"
             seen.add(name.casefold())
@@ -2665,8 +2665,6 @@ class DeviceController(DeviceAdminMixin, QObject):
         self, name: str, selected_keys: List[str], color: str, previous_name: Optional[str] = None
     ) -> bool:
         """Save exclusive category membership and apply its colour to compatible lights."""
-        from PySide6.QtGui import QColor
-
         name = str(name or "").strip()
         previous_name = str(previous_name or "").strip()
         chosen = {str(key) for key in selected_keys if key}
