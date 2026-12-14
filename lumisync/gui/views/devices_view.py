@@ -1127,151 +1127,46 @@ class DevicesView(QWidget):
         return index, card
 
     def _pick_custom_color(self, index: int) -> None:
-        """"More colours…" for a card, keyed by the device, not the card.
-
-        The colour dialog runs a nested event loop. A search finishing
-        meanwhile can rebuild (delete) every card, so the dialog is parented
-        to this page and the result is applied to whatever card now shows
-        the same device.
-        """
+        """Open a live colour picker for the device currently at *index*."""
         if not (0 <= index < len(self.controller.devices)):
             return
         key = self._device_key(self.controller.devices[index])
         _index, card = self._card_for_key(key)
         initial = (card.current_color() if card is not None else None) or QColor("#FFFFFF")
 
-        # Use the non-static dialog so every colour selection is sent
-        # immediately, without waiting for the user to press OK.
+        # Keep a reference while the non-modal picker is open. This lets the
+        # user preview colours immediately and avoids blocking the GUI thread.
         dialog = QColorDialog(initial, self)
         dialog.setWindowTitle("Choose device colour")
+        dialog.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
 
         def apply_color(color: QColor) -> None:
             if not shiboken6.isValid(self) or not color.isValid():
                 return
             current_index, current_card = self._card_for_key(key)
             if current_index < 0:
-                return  # The device was removed while the dialog was open.
+                return
             if current_card is not None:
                 current_card.preview_color(color)
             self.controller.set_color_at(
                 current_index, color.red(), color.green(), color.blue()
             )
 
+        def finish(result: int) -> None:
+            if not shiboken6.isValid(self):
+                return
+            if result == int(QColorDialog.DialogCode.Accepted):
+                chosen = dialog.currentColor()
+                if chosen.isValid():
+                    apply_color(chosen)
+                    remember_recent_color(chosen)
+            else:
+                apply_color(initial)
+            if getattr(self, "_custom_color_dialog", None) is dialog:
+                self._custom_color_dialog = None
+            dialog.deleteLater()
+
         dialog.currentColorChanged.connect(apply_color)
-        accepted = dialog.exec() == QColorDialog.DialogCode.Accepted
-        if not shiboken6.isValid(self):
-            return
-
-        if accepted:
-            chosen = dialog.currentColor()
-            if chosen.isValid():
-                apply_color(chosen)
-                remember_recent_color(chosen)
-        else:
-            # Cancel restores the colour that was active before opening
-            # the picker, rather than leaving the last preview applied.
-            apply_color(initial)
-
-    def _on_device_state_updated(self, index: int, state: dict) -> None:
-        card = self._card_by_index.get(index)
-        if card is not None and shiboken6.isValid(card):
-            card.set_state(state)
-        if index == self._inspected_index:
-            self.inspector.set_state(state)
-
-    def _on_card_remove(self, index: int) -> None:
-        if not (0 <= index < len(self.controller.devices)):
-            return
-        device = self.controller.devices[index]
-        address = (
-            device.get("ble_address")
-            or device.get("ip")
-            or device.get("mac")
-            or (connection_name(device) if str(device.get("transport") or "").lower() == "usb" else "")
-            or "unknown address"
-        )
-        reply = QMessageBox.question(
-            self, "Remove device",
-            f"Remove '{device.get('model', 'Unknown')}' ({address})?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if reply == QMessageBox.StandardButton.Yes:
-            self.controller.remove_device(index)
-
-    def _on_card_zone_count(self, index: int) -> None:
-        if not (0 <= index < len(self.controller.devices)):
-            return
-        device = self.controller.devices[index]
-        current = connection.get_segment_count(device)
-        dialog = QInputDialog(self)
-        dialog.setWindowTitle("Set Zone Count")
-        dialog.setLabelText("Number of LED zones")
-        dialog.setInputMode(QInputDialog.InputMode.IntInput)
-        dialog.setIntRange(1, 255)
-        dialog.setIntStep(1)
-        dialog.setIntValue(current)
-        dialog.setOkButtonText("Save Zones")
-        if dialog.exec():
-            self.controller.set_zone_count_at(index, dialog.intValue())
-
-    def _on_card_zone_count_reset(self, index: int) -> None:
-        self.controller.set_zone_count_at(index, None)
-
-    def _on_color_correction_changed(self, index: int, enabled: bool) -> None:
-        if not self.controller.set_color_correction_at(index, enabled) and index == self._inspected_index:
-            self._populate_inspector()  # Not saved: show the saved setting again.
-
-    def _on_lighting_layout_changed(self, index: int, layout: str) -> None:
-        if not self.controller.set_lighting_layout_at(index, layout) and index == self._inspected_index:
-            self._populate_inspector()  # Refused (busy) or not saved: show the saved layout again.
-
-    def _on_stream_mode_changed(self, index: int, mode: str) -> None:
-        if not self.controller.set_stream_mode_at(index, mode) and index == self._inspected_index:
-            self._populate_inspector()  # Refused (busy) or not saved: show the saved stream again.
-
-    def _on_lighting_option(self, setter, index: int, value) -> None:
-        """An effect option from the inspector (effect, speed, direction, multicolour, second colour)."""
-        if not setter(index, value) and index == self._inspected_index:
-            self._populate_inspector()  # Not saved: show the saved setting again.
-
-    def _on_lighting_sync_enabled(self, index: int, enabled: bool) -> None:
-        """Opt-in sync: turning it on asks first; Cancel leaves it off."""
-        if enabled:
-            sync = self.inspector.sync_options()
-            if sync is None or not confirm_lighting_sync(self, sync):
-                if index == self._inspected_index:
-                    self._populate_inspector()  # Show it off again.
-                return
-        self.controller.set_lighting_sync_enabled_at(index, enabled)
-        if index == self._inspected_index:
-            self._populate_inspector()  # The saved setting, with the interval row when on.
-
-    # ------------------------------------------------------------------ misc
-
-    def _on_add_manual(self) -> None:
-        dialog = AddDeviceDialog(self)
-        if dialog.exec():
-            if dialog.device_type() == "ble":
-                address = dialog.ble_address_entry.text().strip()
-                model = dialog.model_entry.text() or "iDotMatrix"
-                self.controller.add_ble_device_manually(
-                    address, model, dialog.matrix_size()
-                )
-                return
-            if dialog.device_type() == "tuya":
-                self.controller.add_tuya_device_manually(
-                    dialog.ip_entry.text(),
-                    dialog.tuya_device_id(),
-                    dialog.tuya_local_key(),
-                    dialog.model_entry.text() or "LSC / Tuya Light",
-                    dialog.tuya_version(),
-                    dp_schema=dialog.tuya_schema_combo.currentData(),
-                    remember=dialog.remember_key.isChecked(),
-                )
-                return
-            ip = dialog.ip_entry.text()
-            model = dialog.model_entry.text() or "Manual Device"
-            mac = dialog.mac_entry.text() or None
-            port = int(dialog.port_entry.text()) if dialog.port_entry.text() else 4003
-            self.controller.add_device_manually(ip, model, mac, port)
+        dialog.finished.connect(finish)
+        self._custom_color_dialog = dialog
+        dialog.open()
