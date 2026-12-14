@@ -701,6 +701,81 @@ class DevicesView(QWidget):
         self.inspector.stream_mode_changed.connect(self._on_stream_mode_changed)
         self.inspector.panel_tools_requested.connect(self._open_panel_tools)
 
+    def _on_device_state_updated(self, index: int, state: dict) -> None:
+        card = self._card_by_index.get(index)
+        if card is not None and shiboken6.isValid(card):
+            card.set_state(state)
+        if index == self._inspected_index:
+            self.inspector.set_state(state)
+
+    def _on_card_remove(self, index: int) -> None:
+        if not (0 <= index < len(self.controller.devices)):
+            return
+        device = self.controller.devices[index]
+        address = (
+            device.get("ble_address")
+            or device.get("ip")
+            or device.get("mac")
+            or (connection_name(device) if str(device.get("transport") or "").lower() == "usb" else "")
+            or "unknown address"
+        )
+        reply = QMessageBox.question(
+            self, "Remove device",
+            f"Remove '{device.get('model', 'Unknown')}' ({address})?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self.controller.remove_device(index)
+
+    def _on_card_zone_count(self, index: int) -> None:
+        if not (0 <= index < len(self.controller.devices)):
+            return
+        device = self.controller.devices[index]
+        current = connection.get_segment_count(device)
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Set Zone Count")
+        dialog.setLabelText("Number of LED zones")
+        dialog.setInputMode(QInputDialog.InputMode.IntInput)
+        dialog.setIntRange(1, 255)
+        dialog.setIntStep(1)
+        dialog.setIntValue(current)
+        dialog.setOkButtonText("Save Zones")
+        if dialog.exec():
+            self.controller.set_zone_count_at(index, dialog.intValue())
+
+    def _on_card_zone_count_reset(self, index: int) -> None:
+        self.controller.set_zone_count_at(index, None)
+
+    def _on_color_correction_changed(self, index: int, enabled: bool) -> None:
+        if not self.controller.set_color_correction_at(index, enabled) and index == self._inspected_index:
+            self._populate_inspector()  # Not saved: show the saved setting again.
+
+    def _on_lighting_layout_changed(self, index: int, layout: str) -> None:
+        if not self.controller.set_lighting_layout_at(index, layout) and index == self._inspected_index:
+            self._populate_inspector()  # Refused (busy) or not saved: show the saved layout again.
+
+    def _on_stream_mode_changed(self, index: int, mode: str) -> None:
+        if not self.controller.set_stream_mode_at(index, mode) and index == self._inspected_index:
+            self._populate_inspector()  # Refused (busy) or not saved: show the saved stream again.
+
+    def _on_lighting_option(self, setter, index: int, value) -> None:
+        """An effect option from the inspector (effect, speed, direction, multicolour, second colour)."""
+        if not setter(index, value) and index == self._inspected_index:
+            self._populate_inspector()  # Not saved: show the saved setting again.
+
+    def _on_lighting_sync_enabled(self, index: int, enabled: bool) -> None:
+        """Opt-in sync: turning it on asks first; Cancel leaves it off."""
+        if enabled:
+            sync = self.inspector.sync_options()
+            if sync is None or not confirm_lighting_sync(self, sync):
+                if index == self._inspected_index:
+                    self._populate_inspector()  # Show it off again.
+                return
+        self.controller.set_lighting_sync_enabled_at(index, enabled)
+        if index == self._inspected_index:
+            self._populate_inspector()  # The saved setting, with the interval row when on.
+
     def _open_panel_tools(self, index: int) -> None:
         from ..dialogs.panel_tools_dialog import PanelToolsDialog
         if 0 <= index < len(self.controller.devices):
