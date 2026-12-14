@@ -1242,17 +1242,22 @@ class DevicesView(QWidget):
         dialog.setWindowTitle("Choose device colour")
         dialog.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
 
+        last_applied: Optional[tuple[int, int, int]] = None
+
         def apply_color(color: QColor) -> None:
+            nonlocal last_applied
             if not shiboken6.isValid(self) or not color.isValid():
+                return
+            rgb = (color.red(), color.green(), color.blue())
+            if rgb == last_applied:
                 return
             current_index, current_card = self._card_for_key(key)
             if current_index < 0:
                 return
             if current_card is not None:
                 current_card.preview_color(color)
-            self.controller.set_color_at(
-                current_index, color.red(), color.green(), color.blue()
-            )
+            self.controller.set_color_at(current_index, *rgb)
+            last_applied = rgb
 
         def finish(result: int) -> None:
             if not shiboken6.isValid(self):
