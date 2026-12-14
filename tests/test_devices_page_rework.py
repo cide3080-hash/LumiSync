@@ -671,7 +671,18 @@ class ColourTests(_Base):
             with patch("lumisync.gui.views.devices_view.QColorDialog") as dialog_class:
                 dialog = dialog_class.return_value
                 dialog.currentColor.return_value = QColor(value)
-                dialog.exec.return_value = QColorDialog.DialogCode.Accepted
+                dialog.currentColorChanged.connect.side_effect = (
+                    lambda callback: setattr(dialog, "_color_changed", callback)
+                )
+                dialog.currentColorChanged.emit.side_effect = (
+                    lambda color: dialog._color_changed(color)
+                )
+                dialog.finished.connect.side_effect = (
+                    lambda callback: setattr(dialog, "_finished", callback)
+                )
+                dialog.finished.emit.side_effect = (
+                    lambda result: dialog._finished(result)
+                )
                 card.custom_color_requested.emit(0)
                 dialog.currentColorChanged.emit(QColor(value))
                 dialog.finished.emit(int(QColorDialog.DialogCode.Accepted))
@@ -702,6 +713,19 @@ class ColourTests(_Base):
         old_card._open_color_flyout()
         with patch("lumisync.gui.views.devices_view.QColorDialog") as dialog_class:
             dialog = dialog_class.return_value
+            dialog.currentColor.return_value = QColor("#336699")
+            dialog.currentColorChanged.connect.side_effect = (
+                lambda callback: setattr(dialog, "_color_changed", callback)
+            )
+            dialog.currentColorChanged.emit.side_effect = (
+                lambda color: dialog._color_changed(color)
+            )
+            dialog.finished.connect.side_effect = (
+                lambda callback: setattr(dialog, "_finished", callback)
+            )
+            dialog.finished.emit.side_effect = (
+                lambda result: dialog._finished(result)
+            )
             old_card.color_flyout().more_button.click()
             self.assertTrue(dialog.open.called)
 
