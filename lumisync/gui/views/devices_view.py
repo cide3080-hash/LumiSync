@@ -1251,9 +1251,7 @@ class DevicesView(QWidget):
             self.grid_sections_layout.addWidget(section)
 
         # Keep the legacy attribute pointing at the first visible grid.
-        self.grid_layout = first_grid if first_grid is not None else DeviceGridLayout(
-            self.grid_host, h_spacing=12, v_spacing=12
-        )
+        self.grid_layout = first_grid
 
         if self._inspected_index >= 0:
             self._populate_inspector()
