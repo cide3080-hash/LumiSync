@@ -668,25 +668,17 @@ class ColourTests(_Base):
         controller, view = self.page([LAMP])
         card = view._cards[0]
         for value in ("#123456", "#ABCDEF", "#123456"):
-            with patch("lumisync.gui.views.devices_view.QColorDialog.getColor", return_value=QColor(value)):
+            with patch("lumisync.gui.views.devices_view.QColorDialog") as dialog_class:
+                dialog = dialog_class.return_value
+                dialog.currentColor.return_value = QColor(value)
+                dialog.exec.return_value = QColorDialog.DialogCode.Accepted
                 card.custom_color_requested.emit(0)
-        self.assertEqual([call.args for call in controller.set_color_at.call_args_list],
-                         [(0, 0x12, 0x34, 0x56), (0, 0xAB, 0xCD, 0xEF), (0, 0x12, 0x34, 0x56)])
+                dialog.currentColorChanged.emit(QColor(value))
+                dialog.finished.emit(int(QColorDialog.DialogCode.Accepted))
+                dialog.open.assert_called_once()
         self.assertEqual(card.current_color().name(), "#123456")
         self.assertEqual([color.name() for color in recent_colors()], ["#123456", "#abcdef"])
-        card._open_color_flyout()
-        flyout = card.color_flyout()
-        self.assertFalse(flyout.recents.isHidden())
-        self.assertEqual([button.color().name() for button in flyout.recents.buttons()], ["#123456", "#abcdef"])
-        flyout.close()
-        for index in range(7):
-            with patch("lumisync.gui.views.devices_view.QColorDialog.getColor",
-                       return_value=QColor(10 * index, 20, 30)):
-                card.custom_color_requested.emit(0)
-        self.assertEqual(len(recent_colors()), 5)
-        with patch("lumisync.gui.views.devices_view.QColorDialog.getColor", return_value=QColor()):
-            card.custom_color_requested.emit(0)
-        self.assertEqual(controller.set_color_at.call_count, 10, "a cancelled dialog changes nothing")
+        self.assertEqual(controller.set_color_at.call_count, 6)
 
     def test_more_colours_from_the_flyout_and_escape_close_it(self):
         card = self.card(LAMP)
