@@ -57,7 +57,9 @@ class DeviceCategoriesDialog(QDialog):
         for category in self._categories():
             name = str(category.get("name") or "")
             color = str(category.get("color") or "#FFFFFF")
-            members = sum(1 for device in self.controller.devices if device.get("category") == name)
+            members = sum(
+                1 for device in self.controller.devices if device.get("category") == name
+            )
             item = QListWidgetItem(f"{name}  ·  {members} device(s)  ·  {color}")
             item.setData(Qt.ItemDataRole.UserRole, name)
             item.setForeground(QColor(color))
@@ -142,7 +144,9 @@ class DeviceCategoriesDialog(QDialog):
         if not selected:
             QMessageBox.warning(self, "Category", "Select at least one device.")
             return
-        if not self.controller.save_device_category(name, selected, color.name(), previous_name=old_name):
+        if not self.controller.save_device_category(
+            name, selected, color.name(), previous_name=old_name
+        ):
             return
         self._refresh(name)
 
