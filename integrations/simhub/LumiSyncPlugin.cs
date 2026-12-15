@@ -89,7 +89,9 @@ namespace LumiSync.SimHub
                     // this adapter is reattached at runtime on every startup.
                     var idProperty = typeof(LightDeviceBase).GetProperty("Id");
                     var setter = idProperty?.GetSetMethod(true);
-                    if (setter != null) setter.Invoke(replacement, new object[] { existing.Id });
+                    var existingIdProperty = existing.GetType().GetProperty("Id");
+                    var existingId = existingIdProperty == null ? null : existingIdProperty.GetValue(existing, null);
+                    if (setter != null && existingId != null) setter.Invoke(replacement, new[] { existingId });
                     replacement.AreaProfile = existing.AreaProfile;
                     replacement.IsEnabled = existing.IsEnabled;
                     replacement.RelativeBrightness = existing.RelativeBrightness;
