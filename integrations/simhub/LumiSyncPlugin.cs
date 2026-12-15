@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Linq;
@@ -28,7 +29,7 @@ namespace LumiSync.SimHub
         private string status = "Bridge not tested";
         private bool previousGameRunning;
         private DateTime lastAmbientAttach = DateTime.MinValue;
-        private DateTime lastAmbientColor = DateTime.MinValue;
+        private DateTime lastInventoryRefresh = DateTime.MinValue;
 
         public PluginManager PluginManager { get; set; }
         public string LeftMenuTitle { get { return "LumiSync LSC"; } }
@@ -66,8 +67,10 @@ namespace LumiSync.SimHub
 
         private void EnsureAmbientLightingDevice(PluginManager pluginManager)
         {
-            if ((DateTime.UtcNow - lastAmbientAttach).TotalMilliseconds < 1000) return;
-            lastAmbientAttach = DateTime.UtcNow;
+            // Refresh inventory periodically so bulbs added in LumiSync appear
+            // in SimHub without restarting either application.
+            if ((DateTime.UtcNow - lastInventoryRefresh).TotalSeconds < 5) return;
+            lastInventoryRefresh = DateTime.UtcNow;
 
             try
             {
@@ -75,33 +78,55 @@ namespace LumiSync.SimHub
                 var bluetooth = ambient == null ? null : ambient.Settings?.BluetoothSettings;
                 if (bluetooth == null) return;
 
+                var inventory = json.Deserialize<Inventory>(Request("GET", "/api/v1/inventory", null));
+                var discovered = inventory == null ? new Device[0] : (inventory.devices ?? new Device[0]);
                 var devices = bluetooth.Devices;
-                var existing = devices.FirstOrDefault(d =>
-                    string.Equals(d.Name, LumiSyncAmbientLightDevice.DeviceName, StringComparison.Ordinal));
 
-                if (existing is LumiSyncAmbientLightDevice) return;
+                // Remove the previous single virtual endpoint and any bulbs no
+                // longer present in LumiSync. Keep SimHub profiles for matching
+                // devices by preserving their Id and area settings on replacement.
+                var discoveredNames = new HashSet<string>(discovered
+                    .Where(x => x != null && !string.IsNullOrWhiteSpace(x.id))
+                    .Select(x => LumiSyncAmbientLightDevice.DeviceNamePrefix +
+                        (string.IsNullOrWhiteSpace(x.name) ? x.id : x.name)), StringComparer.Ordinal);
 
-                var replacement = new LumiSyncAmbientLightDevice(ApplyAmbientColor);
-                if (existing != null)
+                foreach (var obsolete in devices.Where(d =>
+                    string.Equals(d.Name, "LumiSync LSC (Ambient Lighting)", StringComparison.Ordinal) ||
+                    ((d.Name ?? "").StartsWith(LumiSyncAmbientLightDevice.DeviceNamePrefix, StringComparison.Ordinal) &&
+                     !discoveredNames.Contains(d.Name))).ToArray())
                 {
-                    // Preserve the saved device identity and area profile. The
-                    // SimHub converter restores it as AssociatedBTDevice, then
-                    // this adapter is reattached at runtime on every startup.
-                    var idProperty = typeof(LightDeviceBase).GetProperty("Id");
-                    var setter = idProperty?.GetSetMethod(true);
-                    var existingIdProperty = existing.GetType().GetProperty("Id");
-                    var existingId = existingIdProperty == null ? null : existingIdProperty.GetValue(existing, null);
-                    if (setter != null && existingId != null) setter.Invoke(replacement, new[] { existingId });
-                    replacement.AreaProfile = existing.AreaProfile;
-                    replacement.IsEnabled = existing.IsEnabled;
-                    replacement.RelativeBrightness = existing.RelativeBrightness;
-                    replacement.UseWhite = existing.UseWhite;
-                    devices.Remove(existing);
-                    existing.Dispose();
+                    devices.Remove(obsolete);
+                    obsolete.Dispose();
                 }
 
-                devices.Add(replacement);
-                status = "Ambient Lighting device attached";
+                foreach (var item in discovered)
+                {
+                    if (item == null || string.IsNullOrWhiteSpace(item.id)) continue;
+                    var replacement = new LumiSyncAmbientLightDevice(item.id, item.name, ApplyAmbientColor);
+                    var saved = devices.FirstOrDefault(d =>
+                        string.Equals(d.Name, replacement.Name, StringComparison.Ordinal));
+                    if (saved is LumiSyncAmbientLightDevice)
+                    {
+                        if (((LumiSyncAmbientLightDevice)saved).LumiSyncDeviceId == item.id) continue;
+                    }
+                    if (saved != null)
+                    {
+                        var idProperty = typeof(LightDeviceBase).GetProperty("Id");
+                        var setter = idProperty?.GetSetMethod(true);
+                        var existingIdProperty = saved.GetType().GetProperty("Id");
+                        var existingId = existingIdProperty == null ? null : existingIdProperty.GetValue(saved, null);
+                        if (setter != null && existingId != null) setter.Invoke(replacement, new[] { existingId });
+                        replacement.AreaProfile = saved.AreaProfile;
+                        replacement.IsEnabled = saved.IsEnabled;
+                        replacement.RelativeBrightness = saved.RelativeBrightness;
+                        replacement.UseWhite = saved.UseWhite;
+                        devices.Remove(saved);
+                        saved.Dispose();
+                    }
+                    devices.Add(replacement);
+                }
+
+                status = "Ambient Lighting devices attached: " + discovered.Length;
                 pluginManager.SetPropertyValue("LumiSync.Status", GetType(), status);
             }
             catch (Exception ex)
@@ -111,17 +136,24 @@ namespace LumiSync.SimHub
             }
         }
 
-        private void ApplyAmbientColor(System.Drawing.Color color)
+        private void ApplyAmbientColor(string deviceId, System.Drawing.Color color)
         {
-            lock (gate)
-            {
-                if ((DateTime.UtcNow - lastAmbientColor).TotalMilliseconds < 100) return;
-                lastAmbientColor = DateTime.UtcNow;
-            }
-
             string hex = "#" + color.R.ToString("X2") + color.G.ToString("X2") + color.B.ToString("X2");
             var rgb = ParseRgb(hex);
-            Task.Run(() => ApplyToTarget("color", new { r = rgb[0], g = rgb[1], b = rgb[2] }));
+            Task.Run(() =>
+            {
+                try
+                {
+                    string escaped = Uri.EscapeDataString(deviceId);
+                    Request("POST", "/api/v1/devices/" + escaped + "/color",
+                        json.Serialize(new { r = rgb[0], g = rgb[1], b = rgb[2] }));
+                }
+                catch (Exception ex)
+                {
+                    status = "Device color command failed: " + ex.Message;
+                    try { manager.SetPropertyValue("LumiSync.Status", GetType(), status); } catch { }
+                }
+            });
         }
 
         public Control GetWPFSettingsControl(PluginManager pluginManager)
@@ -218,7 +250,23 @@ namespace LumiSync.SimHub
             request.Method = method;
             request.Timeout = 1800;
             request.ReadWriteTimeout = 1800;
-            request.Headers[HttpRequestHeader.Authorization] = "Bearer " + s.Token;
+            // LumiSync may be launched after SimHub. Re-read its shared token
+            // for every request so the plugin can connect without restarting.
+            string accessToken = s.Token;
+            if (string.IsNullOrWhiteSpace(accessToken))
+            {
+                string tokenPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "LumiSync", "simhub-token.txt");
+                try
+                {
+                    if (File.Exists(tokenPath)) accessToken = File.ReadAllText(tokenPath).Trim();
+                }
+                catch { }
+            }
+            if (string.IsNullOrWhiteSpace(accessToken))
+                throw new InvalidOperationException("Access token not found. Start LumiSync first.");
+            request.Headers[HttpRequestHeader.Authorization] = "Bearer " + accessToken;
             if (body != null)
             {
                 byte[] bytes = Encoding.UTF8.GetBytes(body);
@@ -236,10 +284,19 @@ namespace LumiSync.SimHub
             try
             {
                 string path = SettingsPath;
-                if (File.Exists(path)) return json.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
+                var loaded = File.Exists(path)
+                    ? (json.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings())
+                    : new Settings();
+                if (string.IsNullOrWhiteSpace(loaded.Token))
+                {
+                    string tokenPath = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "LumiSync", "simhub-token.txt");
+                    if (File.Exists(tokenPath)) loaded.Token = File.ReadAllText(tokenPath).Trim();
+                }
+                return loaded;
             }
-            catch { }
-            return new Settings();
+            catch { return new Settings(); }
         }
 
         private void SaveSettings()
