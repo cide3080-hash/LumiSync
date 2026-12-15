@@ -13,14 +13,16 @@ namespace LumiSync.SimHub
     /// </summary>
     internal sealed class LumiSyncAmbientLightDevice : AssociatedBTDevice
     {
-        private readonly Action<Color> sendColor;
+        private readonly Action<string, Color> sendColor;
+        internal readonly string LumiSyncDeviceId;
 
-        internal const string DeviceName = "LumiSync LSC (Ambient Lighting)";
+        internal const string DeviceNamePrefix = "LumiSync LSC - ";
 
-        internal LumiSyncAmbientLightDevice(Action<Color> sender)
+        internal LumiSyncAmbientLightDevice(string deviceId, string deviceName, Action<string, Color> sender)
         {
+            LumiSyncDeviceId = deviceId ?? throw new ArgumentNullException(nameof(deviceId));
             sendColor = sender ?? throw new ArgumentNullException(nameof(sender));
-            Name = DeviceName;
+            Name = DeviceNamePrefix + (string.IsNullOrWhiteSpace(deviceName) ? deviceId : deviceName);
         }
 
         public override void SetColors(IList<ColorResult> colors)
@@ -42,7 +44,7 @@ namespace LumiSync.SimHub
             }
             if (count == 0) return;
 
-            sendColor(Color.FromArgb((int)(r / count), (int)(g / count), (int)(b / count)));
+            sendColor(LumiSyncDeviceId, Color.FromArgb((int)(r / count), (int)(g / count), (int)(b / count)));
         }
 
         public override void Stop() { }
