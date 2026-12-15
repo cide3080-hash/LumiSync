@@ -45,6 +45,7 @@ from .controllers.device_controller import DeviceController
 from .controllers.firewall_monitor import FirewallMonitor
 from .controllers.sync_controller import SyncController
 from .controllers.update_controller import UpdateController
+from .controllers.overlay_bridge import OverlayBridgeServer
 
 logger = setup_logger('lumisync_gui')
 
@@ -88,6 +89,11 @@ class LumiSyncMainWindow(QMainWindow):
 
         logger.info("Creating controllers")
         self.device_controller = DeviceController()
+        self.overlay_bridge = OverlayBridgeServer(self.device_controller)
+        try:
+            self.overlay_bridge.start()
+        except Exception:
+            logger.exception("Could not start the Sk1net MOZA lighting bridge")
         self.sync_controller = SyncController()
         self.update_controller = UpdateController()
         # Shared Windows Firewall state for the Devices and Settings pages.
@@ -858,6 +864,9 @@ class LumiSyncMainWindow(QMainWindow):
             pc_view = getattr(self, "pc_view", None)
             if pc_view is not None:
                 pc_view.stop_auto_scan()
+            bridge = getattr(self, "overlay_bridge", None)
+            if bridge is not None:
+                bridge.stop()
             self.device_controller.shutdown()
             self.update_controller.shutdown()
             if hasattr(self.sync_controller, 'shutdown'):
