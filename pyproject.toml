@@ -141,3 +141,4 @@ repository = "https://github.com/Minlor/LumiSync.git"
 
 [project.scripts]
 lumisync = "lumisync.lumisync:main"
+lumisync-simhub-bridge = "lumisync.simhub_bridge:serve"
