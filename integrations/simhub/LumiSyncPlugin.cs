@@ -91,6 +91,9 @@ namespace LumiSync.SimHub
                     var setter = idProperty?.GetSetMethod(true);
                     if (setter != null) setter.Invoke(replacement, new object[] { existing.Id });
                     replacement.AreaProfile = existing.AreaProfile;
+                    replacement.IsEnabled = existing.IsEnabled;
+                    replacement.RelativeBrightness = existing.RelativeBrightness;
+                    replacement.UseWhite = existing.UseWhite;
                     devices.Remove(existing);
                     existing.Dispose();
                 }
