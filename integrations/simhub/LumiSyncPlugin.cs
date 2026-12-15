@@ -236,10 +236,19 @@ namespace LumiSync.SimHub
             try
             {
                 string path = SettingsPath;
-                if (File.Exists(path)) return json.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
+                var loaded = File.Exists(path)
+                    ? (json.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings())
+                    : new Settings();
+                if (string.IsNullOrWhiteSpace(loaded.Token))
+                {
+                    string tokenPath = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "LumiSync", "simhub-token.txt");
+                    if (File.Exists(tokenPath)) loaded.Token = File.ReadAllText(tokenPath).Trim();
+                }
+                return loaded;
             }
-            catch { }
-            return new Settings();
+            catch { return new Settings(); }
         }
 
         private void SaveSettings()
