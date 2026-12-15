@@ -7,14 +7,14 @@
     <Nullable>disable</Nullable>
     <AssemblyName>LumiSync.SimHub</AssemblyName>
     <RootNamespace>LumiSync.SimHub</RootNamespace>
-    <OutputPath>bin\\$(Configuration)\\</OutputPath>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
   </PropertyGroup>
   <PropertyGroup>
-    <SimHubPath Condition="'$(SimHubPath)' == ''">C:\\Program Files (x86)\\SimHub</SimHubPath>
+    <SimHubPath Condition="'$(SimHubPath)' == ''">C:\Program Files (x86)\SimHub</SimHubPath>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="SimHub.Plugins"><HintPath>$(SimHubPath)\\SimHub.Plugins.dll</HintPath><Private>False</Private></Reference>
-    <Reference Include="GameReaderCommon"><HintPath>$(SimHubPath)\\GameReaderCommon.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="SimHub.Plugins"><HintPath>$(SimHubPath)\SimHub.Plugins.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="GameReaderCommon"><HintPath>$(SimHubPath)\GameReaderCommon.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 </Project>
