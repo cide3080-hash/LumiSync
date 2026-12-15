@@ -92,7 +92,8 @@ namespace LumiSync.SimHub
             try
             {
                 var response = Request("GET", "/api/v1/health", null);
-                status = response.Contains("\"ok\":true") ? "Connected to LumiSync" : "Unexpected bridge response";
+                var health = json.Deserialize<System.Collections.Generic.Dictionary<string, object>>(response);
+                status = health != null && health.ContainsKey("ok") && Convert.ToBoolean(health["ok"]) ? "Connected to LumiSync" : "Unexpected bridge response";
             }
             catch (Exception ex) { status = "Bridge error: " + ex.Message; }
             manager.SetPropertyValue("LumiSync.Status", GetType(), status);
