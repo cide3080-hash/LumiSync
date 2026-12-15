@@ -218,7 +218,23 @@ namespace LumiSync.SimHub
             request.Method = method;
             request.Timeout = 1800;
             request.ReadWriteTimeout = 1800;
-            request.Headers[HttpRequestHeader.Authorization] = "Bearer " + s.Token;
+            // LumiSync may be launched after SimHub. Re-read its shared token
+            // for every request so the plugin can connect without restarting.
+            string accessToken = s.Token;
+            if (string.IsNullOrWhiteSpace(accessToken))
+            {
+                string tokenPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "LumiSync", "simhub-token.txt");
+                try
+                {
+                    if (File.Exists(tokenPath)) accessToken = File.ReadAllText(tokenPath).Trim();
+                }
+                catch { }
+            }
+            if (string.IsNullOrWhiteSpace(accessToken))
+                throw new InvalidOperationException("Access token not found. Start LumiSync first.");
+            request.Headers[HttpRequestHeader.Authorization] = "Bearer " + accessToken;
             if (body != null)
             {
                 byte[] bytes = Encoding.UTF8.GetBytes(body);
