@@ -84,29 +84,30 @@ namespace LumiSync.SimHub
                 // Remove the previous single virtual endpoint and any bulbs no
                 // longer present in LumiSync. Keep SimHub profiles for matching
                 // devices by preserving their Id and area settings on replacement.
-                foreach (var existing in devices.Where(d =>
-                    d is LumiSyncAmbientLightDevice ||
+                var discoveredNames = new HashSet<string>(discovered
+                    .Where(x => x != null && !string.IsNullOrWhiteSpace(x.id))
+                    .Select(x => LumiSyncAmbientLightDevice.DeviceNamePrefix +
+                        (string.IsNullOrWhiteSpace(x.name) ? x.id : x.name)), StringComparer.Ordinal);
+
+                foreach (var obsolete in devices.Where(d =>
                     string.Equals(d.Name, "LumiSync LSC (Ambient Lighting)", StringComparison.Ordinal) ||
-                    (d.Name ?? "").StartsWith(LumiSyncAmbientLightDevice.DeviceNamePrefix, StringComparison.Ordinal)).ToArray())
+                    ((d.Name ?? "").StartsWith(LumiSyncAmbientLightDevice.DeviceNamePrefix, StringComparison.Ordinal) &&
+                     !discoveredNames.Contains(d.Name))).ToArray())
                 {
-                    bool stillExists = existing is LumiSyncAmbientLightDevice &&
-                        discovered.Any(x => x != null && ((LumiSyncAmbientLightDevice)existing).LumiSyncDeviceId == x.id);
-                    if (stillExists) continue;
-                    devices.Remove(existing);
-                    existing.Dispose();
+                    devices.Remove(obsolete);
+                    obsolete.Dispose();
                 }
 
                 foreach (var item in discovered)
                 {
                     if (item == null || string.IsNullOrWhiteSpace(item.id)) continue;
-                    var existing = devices.FirstOrDefault(d =>
-                        d is LumiSyncAmbientLightDevice &&
-                        ((LumiSyncAmbientLightDevice)d).LumiSyncDeviceId == item.id);
-                    if (existing != null) continue;
-
                     var replacement = new LumiSyncAmbientLightDevice(item.id, item.name, ApplyAmbientColor);
                     var saved = devices.FirstOrDefault(d =>
                         string.Equals(d.Name, replacement.Name, StringComparison.Ordinal));
+                    if (saved is LumiSyncAmbientLightDevice)
+                    {
+                        if (((LumiSyncAmbientLightDevice)saved).LumiSyncDeviceId == item.id) continue;
+                    }
                     if (saved != null)
                     {
                         var idProperty = typeof(LightDeviceBase).GetProperty("Id");
