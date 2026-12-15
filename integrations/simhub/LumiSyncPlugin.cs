@@ -8,6 +8,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Controls;
 using GameReaderCommon;
 using SimHub.Plugins;
+using SimHub.Plugins.SimuLight;
+using SimHub.Plugins.SimuLight.Models;
 
 namespace LumiSync.SimHub
 {
@@ -24,6 +26,8 @@ namespace LumiSync.SimHub
         private int busy;
         private string status = "Bridge not tested";
         private bool previousGameRunning;
+        private DateTime lastAmbientAttach = DateTime.MinValue;
+        private DateTime lastAmbientColor = DateTime.MinValue;
 
         public PluginManager PluginManager { get; set; }
         public string LeftMenuTitle { get { return "LumiSync LSC"; } }
@@ -49,6 +53,7 @@ namespace LumiSync.SimHub
             if ((DateTime.UtcNow - lastTelemetry).TotalMilliseconds < 250) return;
             lastTelemetry = DateTime.UtcNow;
             bool running = data.GameRunning;
+            EnsureAmbientLightingDevice(pluginManager);
             pluginManager.SetPropertyValue("LumiSync.GameRunning", GetType(), running);
             if (running != previousGameRunning)
             {
@@ -56,6 +61,61 @@ namespace LumiSync.SimHub
                 // The game-state transition is exposed for SimHub event mappings.
                 pluginManager.SetPropertyValue("LumiSync.Status", GetType(), running ? "Game running" : "Game stopped");
             }
+        }
+
+        private void EnsureAmbientLightingDevice(PluginManager pluginManager)
+        {
+            if ((DateTime.UtcNow - lastAmbientAttach).TotalMilliseconds < 1000) return;
+            lastAmbientAttach = DateTime.UtcNow;
+
+            try
+            {
+                var ambient = pluginManager.GetPlugin<SimuLightPlugin>();
+                var bluetooth = ambient == null ? null : ambient.Settings?.BluetoothSettings;
+                if (bluetooth == null) return;
+
+                var devices = bluetooth.Devices;
+                var existing = devices.FirstOrDefault(d =>
+                    string.Equals(d.Name, LumiSyncAmbientLightDevice.DeviceName, StringComparison.Ordinal));
+
+                if (existing is LumiSyncAmbientLightDevice) return;
+
+                var replacement = new LumiSyncAmbientLightDevice(ApplyAmbientColor);
+                if (existing != null)
+                {
+                    // Preserve the saved device identity and area profile. The
+                    // SimHub converter restores it as AssociatedBTDevice, then
+                    // this adapter is reattached at runtime on every startup.
+                    var idProperty = typeof(LightDeviceBase).GetProperty("Id");
+                    var setter = idProperty?.GetSetMethod(true);
+                    if (setter != null) setter.Invoke(replacement, new object[] { existing.Id });
+                    replacement.AreaProfile = existing.AreaProfile;
+                    devices.Remove(existing);
+                    existing.Dispose();
+                }
+
+                devices.Add(replacement);
+                status = "Ambient Lighting device attached";
+                pluginManager.SetPropertyValue("LumiSync.Status", GetType(), status);
+            }
+            catch (Exception ex)
+            {
+                status = "Ambient Lighting integration error: " + ex.Message;
+                try { pluginManager.SetPropertyValue("LumiSync.Status", GetType(), status); } catch { }
+            }
+        }
+
+        private void ApplyAmbientColor(System.Drawing.Color color)
+        {
+            lock (gate)
+            {
+                if ((DateTime.UtcNow - lastAmbientColor).TotalMilliseconds < 100) return;
+                lastAmbientColor = DateTime.UtcNow;
+            }
+
+            string hex = "#" + color.R.ToString("X2") + color.G.ToString("X2") + color.B.ToString("X2");
+            var rgb = ParseRgb(hex);
+            Task.Run(() => ApplyToTarget("color", new { r = rgb[0], g = rgb[1], b = rgb[2] }));
         }
 
         public Control GetWPFSettingsControl(PluginManager pluginManager)
