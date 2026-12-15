@@ -12,7 +12,7 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from . import devices, groups
 from .device import as_device
@@ -126,7 +126,7 @@ class _Handler(BaseHTTPRequestHandler):
         if len(parts) != 5 or parts[:2] != ["api", "v1"] or parts[2] != "devices":
             self._send(404, {"error": "not_found"})
             return
-        device_id, action = parts[3], parts[4]
+        device_id, action = unquote(parts[3]), parts[4]
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_BODY:
